@@ -434,12 +434,15 @@ async function adminRecords() {
   const month = window._amonth || kstDate().slice(0,7);
   const [y,m] = month.split("-").map(Number);
   const from = `${month}-01`, to = kstDate(new Date(Date.UTC(y, m, 0)));
-  const [{ data:users=[] }, { data:recs=[] }] = await Promise.all([
+  const [{ data:users=[] }, { data:recs=[] }, { data:lvs=[] }] = await Promise.all([
     sb.from("profiles").select("id,name").order("name"),
     sb.from("attendance_records").select("*, profiles(name)").gte("work_date", from).lte("work_date", to)
-      .order("work_date", {ascending:false})]);
+      .order("work_date", {ascending:false}),
+    sb.from("leaves").select("*").gte("leave_date", from).lte("leave_date", to)]);
   const filter = window._auser || "";
   const list = recs.filter(r => !filter || r.user_id === filter);
+  const nameOf = Object.fromEntries(users.map(u => [u.id, u.name]));
+  const leaveOf = Object.fromEntries(lvs.map(l => [l.user_id + "|" + l.leave_date, l]));
   $sub().innerHTML = `
     <div class="card">
       <div class="row"><input type="month" id="m" value="${month}">
@@ -457,8 +460,14 @@ async function adminRecords() {
   document.getElementById("u").onchange = e => { window._auser = e.target.value; adminRecords(); };
   document.getElementById("add").onclick = () => editForm(users, null);
   document.getElementById("csv").onclick = () => {
-    const rows = [["이름","날짜","출근","퇴근","출근방식","상태","외부체크"]].concat(list.map(r =>
-      [r.profiles?.name, r.work_date, fmtDT(r.check_in_at), fmtDT(r.check_out_at), methodName[r.in_method]||"", r.status, r.in_outside ? "Y" : ""]));
+    // 출결 기록 + 기록 없는 휴가일을 합쳐서 날짜순으로 정렬
+    const keys = new Set(list.map(r => r.user_id + "|" + r.work_date));
+    const body = list.map(r => [nameOf[r.user_id] || r.profiles?.name, r.work_date, fmtTime(r.check_in_at), fmtTime(r.check_out_at),
+        methodName[r.in_method] || "", r.status + ((r.in_outside || r.out_outside) ? " (외부)" : ""), leaveOf[r.user_id + "|" + r.work_date]?.type || ""]);
+    lvs.filter(l => (!filter || l.user_id === filter) && !keys.has(l.user_id + "|" + l.leave_date))
+       .forEach(l => body.push([nameOf[l.user_id], l.leave_date, "", "", "", "", l.type]));
+    body.sort((a, b) => String(a[1]).localeCompare(String(b[1])) || String(a[0]).localeCompare(String(b[0]), "ko"));
+    const rows = [["이름","날짜","출근","퇴근","출근방식","상태","휴가"]].concat(body);
     const csv = "﻿" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g,'""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
