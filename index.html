@@ -36,7 +36,7 @@
            background:var(--line); color:var(--text); }
   .b-출석{background:#dcfce7;color:#166534} .b-지각,.b-조퇴,.b-지각·조퇴{background:#fef3c7;color:#92400e}
   .b-결석,.b-미출근{background:#fee2e2;color:#991b1b}
-  .ext { background:#e0e7ff; color:#3730a3; }
+  .ext, .b-연차, .b-오전반차, .b-오후반차 { background:#e0e7ff; color:#3730a3; }
   .item { display:flex; justify-content:space-between; align-items:center; gap:8px;
           padding:11px 0; border-bottom:1px solid var(--line); }
   .item:last-child { border-bottom:0; }
@@ -232,13 +232,13 @@ function renderRecovery(err) {
 
 // ====== 공통 화면 틀 ======
 function render() {
-  const items = [["home","홈"],["records","내 기록"]];
+  const items = [["home","홈"],["records","내 기록"],["leave","휴가"]];
   if (me.role === "admin") items.push(["admin","관리"]);
   items.push(["me","내 정보"]);
   $tabs.classList.remove("hidden");
   $tabs.innerHTML = items.map(([k,v]) => `<button class="${tab===k?"on":""}" data-k="${k}">${v}</button>`).join("");
   $tabs.querySelectorAll("button").forEach(b => b.onclick = () => { tab = b.dataset.k; flash = null; render(); });
-  ({ home:renderHome, records:renderRecords, admin:renderAdmin, me:renderMe })[tab]();
+  ({ home:renderHome, records:renderRecords, leave:renderLeave, admin:renderAdmin, me:renderMe })[tab]();
 }
 
 // ====== 직원: 홈 ======
@@ -248,11 +248,12 @@ async function renderHome() {
   const today = kstDate();
   const { data:rec } = await sb.from("attendance_records").select("*").eq("user_id", me.id).eq("work_date", today).maybeSingle();
   const hasIn = !!rec?.check_in_at;
+  const { data:lv } = await sb.from("leaves").select("type").eq("user_id", me.id).eq("leave_date", today).maybeSingle();
   $app.innerHTML = `
     <h1>안녕하세요, ${esc(me.name)}님</h1>
     ${showFlash()}
     <div class="card">
-      <div class="sub" style="text-align:center">${esc(today)}</div>
+      <div class="sub" style="text-align:center">${esc(today)}${lv ? ` ${badge(lv.type)}` : ""}</div>
       <div class="clock" id="clock"></div>
       <div class="row" style="margin-top:12px;text-align:center">
         <div><div class="sub">출근</div><b>${fmtTime(rec?.check_in_at)}</b>${rec ? outside(rec,"in") : ""}</div>
@@ -300,18 +301,82 @@ async function renderRecords() {
   const from = `${month}-01`, to = kstDate(new Date(Date.UTC(y, m, 0)));
   const { data=[] } = await sb.from("attendance_records").select("*").eq("user_id", me.id)
     .gte("work_date", from).lte("work_date", to).order("work_date", {ascending:false});
+  const { data:lvs=[] } = await sb.from("leaves").select("*").eq("user_id", me.id)
+    .gte("leave_date", from).lte("leave_date", to);
+  const rmap = Object.fromEntries(data.map(r => [r.work_date, r]));
+  const lmap = Object.fromEntries(lvs.map(l => [l.leave_date, l]));
+  const dates = [...new Set([...Object.keys(rmap), ...Object.keys(lmap)])].sort().reverse();
   $app.innerHTML = `
     <h1>내 기록</h1>
     <div class="card">
       <input type="month" id="month" value="${month}">
       <div style="height:6px"></div>
-      ${data.length ? data.map(r => `
-        <div class="item"><div><b>${esc(r.work_date)}</b>
-          <span class="sub">${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||"-"}</span></div>
-          <div class="right">${badgeRec(r)}</div></div>`).join("")
+      ${dates.length ? dates.map(d => { const r = rmap[d], l = lmap[d]; return `
+        <div class="item"><div><b>${esc(d)}</b>
+          <span class="sub">${r ? `${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||"-"}` : esc(l?.reason || "")}</span></div>
+          <div class="right">${r ? badgeRec(r) : ""}${l ? " " + badge(l.type) : ""}</div></div>`; }).join("")
         : `<p class="sub">이 달의 기록이 없습니다.</p>`}
     </div>`;
   document.getElementById("month").onchange = (e) => { window._month = e.target.value; renderRecords(); };
+}
+
+// ====== 휴가·반차 ======
+const leaveTypes = [["연차","연차"],["오전반차","오전 반차"],["오후반차","오후 반차"]];
+const leaveButtons = () => `<div class="row">${leaveTypes.map(([k,v]) => `<button data-t="${k}">${v}</button>`).join("")}</div>`;
+
+function leaveForm(target, type, users, back) {
+  const today = kstDate(), adminMode = !!users;
+  const min = adminMode ? "" : `min="${today}"`;
+  target.innerHTML = `
+    <div class="card">
+      <h2>${esc(type)} ${adminMode ? "등록" : "신청"}</h2>
+      ${adminMode ? `<label>직원</label><select id="lu">${users.map(u => `<option value="${u.id}">${esc(u.name)}</option>`).join("")}</select>` : ""}
+      <label>${type === "연차" ? "시작일" : "날짜"}</label><input type="date" id="ls" value="${today}" ${min}>
+      ${type === "연차" ? `<label>종료일 (하루만이면 같은 날)</label><input type="date" id="le" value="${today}" ${min}>` : ""}
+      <label>사유 (선택)</label><input id="lr" placeholder="예: 개인 사유">
+      ${type === "연차" ? `<p class="sub">주말은 자동으로 제외됩니다.</p>` : `<p class="sub">${type === "오전반차" ? "오전에 쉬고 13:00부터 근무하는 기준" : "13:00까지 근무하고 퇴근하는 기준"}으로 지각·조퇴를 판정합니다.</p>`}
+      <div style="height:12px"></div>
+      <div class="row"><button class="ghost" id="lc">취소</button><button id="lok">${adminMode ? "등록" : "신청"}</button></div>
+    </div>`;
+  document.getElementById("lc").onclick = back;
+  document.getElementById("lok").onclick = async (ev) => {
+    ev.target.disabled = true;
+    const start = document.getElementById("ls").value;
+    const endEl = document.getElementById("le");
+    const { data, error } = await sb.rpc("create_leave", {
+      p_user: adminMode ? document.getElementById("lu").value : me.id,
+      p_start: start, p_end: endEl ? endEl.value : start, p_type: type,
+      p_reason: document.getElementById("lr").value });
+    if (error) setFlash("err", errText(error)); else setFlash("ok", `${type} ${data}일을 등록했습니다.`);
+    back();
+  };
+}
+
+async function cancelLeave(id, back) {
+  if (!confirm("이 휴가를 취소할까요?")) return;
+  const { error } = await sb.rpc("cancel_leave", { p_id: id });
+  setFlash(error ? "err" : "ok", error ? errText(error) : "휴가를 취소했습니다.");
+  back();
+}
+
+async function renderLeave() {
+  const today = kstDate();
+  const { data=[] } = await sb.from("leaves").select("*").eq("user_id", me.id).gte("leave_date", today).order("leave_date");
+  $app.innerHTML = `
+    <h1>휴가·반차</h1>${showFlash()}
+    <div id="lv">
+      <div class="card"><h2>신청하기</h2>${leaveButtons()}
+        <p class="sub">신청하면 바로 등록됩니다. 잘못 등록했다면 아래에서 취소할 수 있어요.</p></div>
+      <div class="card"><h2>예정된 휴가</h2>
+        ${data.map(l => `
+          <div class="item"><div><b>${esc(l.leave_date)}</b><span class="sub">${esc(l.reason || "")}</span></div>
+            <div class="right">${badge(l.type)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
+          || `<p class="sub">예정된 휴가가 없습니다.</p>`}
+      </div>
+    </div>`;
+  flash = null;
+  $app.querySelectorAll("button[data-t]").forEach(b => b.onclick = () => leaveForm(document.getElementById("lv"), b.dataset.t, null, renderLeave));
+  $app.querySelectorAll("button[data-cancel]").forEach(b => b.onclick = () => cancelLeave(b.dataset.cancel, renderLeave));
 }
 
 // ====== 내 정보 ======
@@ -328,35 +393,40 @@ function renderMe() {
 
 // ====== 관리자 ======
 async function renderAdmin() {
-  const tabs = [["today","오늘 현황"],["records","기록·정정"],["code","코드"],["edits","정정 이력"],["settings","설정"]];
+  const tabs = [["today","오늘 현황"],["records","기록·정정"],["leave","휴가"],["code","코드"],["edits","정정 이력"],["settings","설정"]];
   $app.innerHTML = `<h1>관리</h1>${showFlash()}
     <div class="subtabs">${tabs.map(([k,v]) => `<button class="${adminTab===k?"on":""}" data-k="${k}">${v}</button>`).join("")}</div>
     <div id="sub"></div>`;
   flash = null;
   $app.querySelectorAll(".subtabs button").forEach(b => b.onclick = () => { adminTab = b.dataset.k; renderAdmin(); });
-  ({ today:adminToday, records:adminRecords, code:adminCode, edits:adminEdits, settings:adminSettings })[adminTab]();
+  ({ today:adminToday, records:adminRecords, leave:adminLeave, code:adminCode, edits:adminEdits, settings:adminSettings })[adminTab]();
 }
 const $sub = () => document.getElementById("sub");
 
 async function adminToday() {
   const today = kstDate();
-  const [{ data:users=[] }, { data:recs=[] }] = await Promise.all([
+  const [{ data:users=[] }, { data:recs=[] }, { data:lvs=[] }] = await Promise.all([
     sb.from("profiles").select("*").eq("active", true).order("name"),
-    sb.from("attendance_records").select("*").eq("work_date", today)]);
+    sb.from("attendance_records").select("*").eq("work_date", today),
+    sb.from("leaves").select("user_id,type").eq("leave_date", today)]);
   const by = Object.fromEntries(recs.map(r => [r.user_id, r]));
-  const cnt = { in:0, late:0, none:0 };
-  users.forEach(u => { const r = by[u.id]; if (!r?.check_in_at) cnt.none++; else { cnt.in++; if (r.status.includes("지각")) cnt.late++; } });
+  const lm = Object.fromEntries(lvs.map(l => [l.user_id, l]));
+  const cnt = { in:0, late:0, none:0, leave:0 };
+  users.forEach(u => { const r = by[u.id];
+    if (!r?.check_in_at) { if (lm[u.id]?.type === "연차") cnt.leave++; else cnt.none++; }
+    else { cnt.in++; if (r.status.includes("지각")) cnt.late++; } });
   $sub().innerHTML = `
     <div class="stats">
       <div class="stat"><b>${cnt.in}</b><span class="sub">출근</span></div>
       <div class="stat"><b>${cnt.late}</b><span class="sub">지각</span></div>
       <div class="stat"><b>${cnt.none}</b><span class="sub">미출근</span></div>
+      <div class="stat"><b>${cnt.leave}</b><span class="sub">휴가</span></div>
     </div>
     <div class="card">
       ${users.map(u => { const r = by[u.id]; return `
         <div class="item"><div><b>${esc(u.name)}</b>
           <span class="sub">${r?.check_in_at ? `${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||""}` : "기록 없음"}</span></div>
-          <div class="right">${r?.check_in_at ? badgeRec(r) : badge("미출근")}</div></div>`; }).join("") || `<p class="sub">직원이 없습니다.</p>`}
+          <div class="right">${r?.check_in_at ? badgeRec(r) : (lm[u.id]?.type === "연차" ? "" : badge("미출근"))}${lm[u.id] ? " " + badge(lm[u.id].type) : ""}</div></div>`; }).join("") || `<p class="sub">직원이 없습니다.</p>`}
     </div>`;
 }
 
@@ -422,6 +492,27 @@ function editForm(users, rec) {
     if (error) { setFlash("err", errText(error)); } else { setFlash("ok", "저장했습니다. 정정 이력에 기록되었습니다."); }
     renderAdmin();
   };
+}
+
+async function adminLeave() {
+  const from = kstDate(new Date(Date.now() - 30 * 86400000));
+  const [{ data:users=[] }, { data:list=[] }] = await Promise.all([
+    sb.from("profiles").select("id,name").eq("active", true).order("name"),
+    sb.from("leaves").select("*, who:profiles!leaves_user_id_fkey(name)").gte("leave_date", from)
+      .order("leave_date", {ascending:false}).limit(100)]);
+  $sub().innerHTML = `
+    <div id="lv">
+      <div class="card"><h2>직원 대신 등록하기</h2>${leaveButtons()}
+        <p class="sub">지난 날짜도 등록할 수 있습니다. 최근 30일 이후의 휴가가 아래에 표시됩니다.</p></div>
+      <div class="card">
+        ${list.map(l => `
+          <div class="item"><div><b>${esc(l.who?.name)} · ${esc(l.leave_date)}</b><span class="sub">${esc(l.reason || "")}</span></div>
+            <div class="right">${badge(l.type)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
+          || `<p class="sub">등록된 휴가가 없습니다.</p>`}
+      </div>
+    </div>`;
+  $sub().querySelectorAll("button[data-t]").forEach(b => b.onclick = () => leaveForm(document.getElementById("lv"), b.dataset.t, users, renderAdmin));
+  $sub().querySelectorAll("button[data-cancel]").forEach(b => b.onclick = () => cancelLeave(b.dataset.cancel, renderAdmin));
 }
 
 async function adminCode() {
