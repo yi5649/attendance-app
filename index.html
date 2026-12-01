@@ -85,6 +85,7 @@ const toInput = (iso) => { // ISO -> datetime-local (KST)
 const fromInput = (v) => v ? new Date(v + ":00+09:00").toISOString() : null;
 const badge = (s, extra = "") => `<span class="badge b-${esc(s)}">${esc(s)}${extra}</span>`;
 // 상태 배지: 사무실 밖에서 체크한 기록이면 "(외부)"를 함께 표시
+const leaveBadge = (l) => badge(l.type, l.leave_date > kstDate() ? " (예정)" : "");
 const otText = (m) => m >= 60 ? `연장 ${Math.floor(m/60)}시간${m%60 ? " " + (m%60) + "분" : ""}` : `연장 ${m}분`;
 const badgeRec = (r) => badge(r.status, (r.in_outside || r.out_outside) ? " (외부)" : "")
   + (r.overtime_minutes > 0 ? ` <span class="badge b-연장">${otText(r.overtime_minutes)}</span>` : "");
@@ -317,7 +318,7 @@ async function renderRecords() {
       ${dates.length ? dates.map(d => { const r = rmap[d], l = lmap[d]; return `
         <div class="item"><div><b>${esc(d)}</b>
           <span class="sub">${r ? `${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||"-"}` : esc(l?.reason || "")}</span></div>
-          <div class="right">${r ? badgeRec(r) : ""}${l ? " " + badge(l.type) : ""}</div></div>`; }).join("")
+          <div class="right">${r ? badgeRec(r) : ""}${l ? " " + leaveBadge(l) : ""}</div></div>`; }).join("")
         : `<p class="sub">이 달의 기록이 없습니다.</p>`}
     </div>`;
   document.getElementById("month").onchange = (e) => { window._month = e.target.value; renderRecords(); };
@@ -373,7 +374,7 @@ async function renderLeave() {
       <div class="card"><h2>예정된 휴가</h2>
         ${data.map(l => `
           <div class="item"><div><b>${esc(l.leave_date)}</b><span class="sub">${esc(l.reason || "")}</span></div>
-            <div class="right">${badge(l.type)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
+            <div class="right">${leaveBadge(l)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
           || `<p class="sub">예정된 휴가가 없습니다.</p>`}
       </div>
     </div>`;
@@ -519,7 +520,7 @@ async function adminLeave() {
       <div class="card">
         ${list.map(l => `
           <div class="item"><div><b>${esc(l.who?.name)} · ${esc(l.leave_date)}</b><span class="sub">${esc(l.reason || "")}</span></div>
-            <div class="right">${badge(l.type)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
+            <div class="right">${leaveBadge(l)} <button class="ghost" style="padding:6px 10px;font-size:13px" data-cancel="${l.id}">취소</button></div></div>`).join("")
           || `<p class="sub">등록된 휴가가 없습니다.</p>`}
       </div>
     </div>`;
