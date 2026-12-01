@@ -85,6 +85,13 @@ const fromInput = (v) => v ? new Date(v + ":00+09:00").toISOString() : null;
 const badge = (s) => `<span class="badge b-${esc(s)}">${esc(s)}</span>`;
 const methodName = { location:"위치", code:"코드", manual:"수동" };
 const outside = (r, w) => (w === "in" ? r.in_outside : r.out_outside) ? ` <span class="badge ext">외부</span>` : "";
+const placeText = (r, w) => {
+  const m = w === "in" ? r.in_method : r.out_method;
+  if (!m) return "";
+  if (m === "code") return "🔢 코드로 체크 (위치 기록 없음)";
+  if (m === "manual") return "✍️ 관리자가 수동 입력";
+  return (w === "in" ? r.in_outside : r.out_outside) ? "📍 사무실 밖에서 체크 (외부)" : "📍 사무실 안에서 체크";
+};
 const errText = (e) => e?.message || String(e);
 
 let me = null;          // 내 프로필
@@ -250,6 +257,7 @@ async function renderHome() {
         <div><div class="sub">퇴근</div><b>${fmtTime(rec?.check_out_at)}</b>${rec ? outside(rec,"out") : ""}</div>
         <div><div class="sub">상태</div>${hasIn ? badge(rec.status) : `<span class="badge">대기</span>`}</div>
       </div>
+      ${rec?.check_in_at ? `<p class="sub" style="text-align:center;margin:12px 0 0">출근: ${placeText(rec,"in")}${rec.check_out_at ? `<br>퇴근: ${placeText(rec,"out")}` : ""}</p>` : ""}
     </div>
     <div class="card">
       <h2>${hasIn ? "퇴근 체크" : "출근 체크"}</h2>
