@@ -36,6 +36,7 @@
            background:var(--line); color:var(--text); }
   .b-출석{background:#dcfce7;color:#166534} .b-지각,.b-조퇴,.b-지각·조퇴{background:#fef3c7;color:#92400e}
   .b-결석,.b-미출근{background:#fee2e2;color:#991b1b}
+  .b-연장 { background:#ede9fe; color:#5b21b6; }
   .ext, .b-연차, .b-오전반차, .b-오후반차 { background:#e0e7ff; color:#3730a3; }
   .item { display:flex; justify-content:space-between; align-items:center; gap:8px;
           padding:11px 0; border-bottom:1px solid var(--line); }
@@ -84,7 +85,9 @@ const toInput = (iso) => { // ISO -> datetime-local (KST)
 const fromInput = (v) => v ? new Date(v + ":00+09:00").toISOString() : null;
 const badge = (s, extra = "") => `<span class="badge b-${esc(s)}">${esc(s)}${extra}</span>`;
 // 상태 배지: 사무실 밖에서 체크한 기록이면 "(외부)"를 함께 표시
-const badgeRec = (r) => badge(r.status, (r.in_outside || r.out_outside) ? " (외부)" : "");
+const otText = (m) => m >= 60 ? `연장 ${Math.floor(m/60)}시간${m%60 ? " " + (m%60) + "분" : ""}` : `연장 ${m}분`;
+const badgeRec = (r) => badge(r.status, (r.in_outside || r.out_outside) ? " (외부)" : "")
+  + (r.overtime_minutes > 0 ? ` <span class="badge b-연장">${otText(r.overtime_minutes)}</span>` : "");
 const methodName = { location:"위치", code:"코드", manual:"수동" };
 const outside = (r, w) => (w === "in" ? r.in_outside : r.out_outside) ? ` <span class="badge ext">외부</span>` : "";
 const placeText = (r, w) => {
@@ -463,11 +466,11 @@ async function adminRecords() {
     // 출결 기록 + 기록 없는 휴가일을 합쳐서 날짜순으로 정렬
     const keys = new Set(list.map(r => r.user_id + "|" + r.work_date));
     const body = list.map(r => [nameOf[r.user_id] || r.profiles?.name, r.work_date, fmtTime(r.check_in_at), fmtTime(r.check_out_at),
-        methodName[r.in_method] || "", r.status + ((r.in_outside || r.out_outside) ? " (외부)" : ""), leaveOf[r.user_id + "|" + r.work_date]?.type || ""]);
+        methodName[r.in_method] || "", r.status + ((r.in_outside || r.out_outside) ? " (외부)" : ""), r.overtime_minutes || "", leaveOf[r.user_id + "|" + r.work_date]?.type || ""]);
     lvs.filter(l => (!filter || l.user_id === filter) && !keys.has(l.user_id + "|" + l.leave_date))
-       .forEach(l => body.push([nameOf[l.user_id], l.leave_date, "", "", "", "", l.type]));
+       .forEach(l => body.push([nameOf[l.user_id], l.leave_date, "", "", "", "", "", l.type]));
     body.sort((a, b) => String(a[1]).localeCompare(String(b[1])) || String(a[0]).localeCompare(String(b[0]), "ko"));
-    const rows = [["이름","날짜","출근","퇴근","출근방식","상태","휴가"]].concat(body);
+    const rows = [["이름","날짜","출근","퇴근","출근방식","상태","연장(분)","휴가"]].concat(body);
     const csv = "﻿" + rows.map(r => r.map(c => `"${String(c ?? "").replace(/"/g,'""')}"`).join(",")).join("\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], {type:"text/csv;charset=utf-8"}));
