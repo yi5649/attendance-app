@@ -119,7 +119,7 @@ async function loadMe() {
   const { data:{ session } } = await sb.auth.getSession();
   const { data, error } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
   if (error || !data) { await sb.auth.signOut(); return renderAuth("프로필을 불러오지 못했습니다. 다시 로그인해 주세요."); }
-  if (!data.active) { await sb.auth.signOut(); return renderAuth("비활성화된 계정입니다. 관리자에게 문의하세요."); }
+  if (!data.active) { await sb.auth.signOut(); return renderAuth("승인 대기 중이거나 비활성화된 계정입니다. 관리자가 활성화하면 로그인할 수 있습니다."); }
   me = data; tab = "home"; render();
 }
 sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { me = null; renderAuth(); } });
@@ -140,6 +140,7 @@ function renderAuth(err, mode = "login") {
       <div style="height:10px"></div>
       <button class="ghost big" style="font-size:14px;padding:12px" id="swap">${mode === "login" ? "계정이 없으신가요? 가입하기" : "이미 계정이 있어요"}</button>
     </div>
+    <p class="sub">가입 후에는 관리자의 승인이 있어야 사용할 수 있습니다.</p>
     <p class="sub">시제품 단계입니다. 실제 직원 정보는 입력하지 마세요.</p>`;
   document.getElementById("swap").onclick = () => renderAuth(null, mode === "login" ? "signup" : "login");
   document.getElementById("go").onclick = async (ev) => {
@@ -388,7 +389,7 @@ async function adminEdits() {
 async function adminSettings() {
   const [{ data:o }, { data:users=[] }] = await Promise.all([
     sb.from("office_locations").select("*").eq("id",1).single(),
-    sb.from("profiles").select("*").order("created_at")]);
+    sb.from("profiles").select("*").order("active").order("created_at")]);
   $sub().innerHTML = `
     <div class="card">
       <h2>사무실 위치</h2>
@@ -401,12 +402,12 @@ async function adminSettings() {
     <div class="card">
       <h2>직원 관리</h2>
       ${users.map(u => `
-        <div class="item"><div><b>${esc(u.name)}</b><span class="sub">${u.role === "admin" ? "관리자" : "직원"} · ${u.active ? "사용 중" : "비활성"}</span></div>
+        <div class="item"><div><b>${esc(u.name)}</b><span class="sub">${u.role === "admin" ? "관리자" : "직원"} · ${u.active ? "사용 중" : "⏳ 승인 대기/비활성"}</span></div>
           ${u.id === me.id ? `<span class="sub">나</span>` : `<div class="row" style="flex:0 0 auto">
             <button class="ghost" style="padding:8px 10px;font-size:13px" data-act="role" data-id="${u.id}" data-role="${u.role}" data-active="${u.active}">${u.role==="admin"?"직원으로":"관리자로"}</button>
-            <button class="ghost" style="padding:8px 10px;font-size:13px" data-act="active" data-id="${u.id}" data-role="${u.role}" data-active="${u.active}">${u.active?"비활성":"활성"}</button></div>`}
+            <button class="ghost" style="padding:8px 10px;font-size:13px" data-act="active" data-id="${u.id}" data-role="${u.role}" data-active="${u.active}">${u.active?"비활성화":"승인"}</button></div>`}
         </div>`).join("")}
-      <p class="sub">직원은 로그인 화면에서 직접 가입합니다.</p>
+      <p class="sub">직원이 가입하면 '승인 대기'로 표시됩니다. 위쪽에 나타나는 '승인'을 눌러야 사용할 수 있습니다.</p>
     </div>`;
   document.getElementById("here").onclick = async (ev) => {
     ev.target.disabled = true;
