@@ -120,7 +120,7 @@ async function init() {
 async function loadMe() {
   const { data:{ session } } = await sb.auth.getSession();
   const { data, error } = await sb.from("profiles").select("*").eq("id", session.user.id).single();
-  if (error || !data) { await sb.auth.signOut(); return renderAuth("프로필을 불러오지 못했습니다. 다시 로그인해 주세요."); }
+  if (error || !data) { await sb.auth.signOut(); return renderAuth("프로필을 불러오지 못했습니다." + (error ? " (" + error.message + ")" : " (프로필 정보가 없습니다)")); }
   if (!data.active) { await sb.auth.signOut(); return renderAuth("승인 대기 중이거나 비활성화된 계정입니다. 관리자가 활성화하면 로그인할 수 있습니다."); }
   me = data; tab = "home"; render();
 }
