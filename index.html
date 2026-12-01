@@ -82,7 +82,9 @@ const toInput = (iso) => { // ISO -> datetime-local (KST)
     hour:"2-digit", minute:"2-digit", hour12:false}).format(new Date(iso)).replace(" ", "T");
 };
 const fromInput = (v) => v ? new Date(v + ":00+09:00").toISOString() : null;
-const badge = (s) => `<span class="badge b-${esc(s)}">${esc(s)}</span>`;
+const badge = (s, extra = "") => `<span class="badge b-${esc(s)}">${esc(s)}${extra}</span>`;
+// 상태 배지: 사무실 밖에서 체크한 기록이면 "(외부)"를 함께 표시
+const badgeRec = (r) => badge(r.status, (r.in_outside || r.out_outside) ? " (외부)" : "");
 const methodName = { location:"위치", code:"코드", manual:"수동" };
 const outside = (r, w) => (w === "in" ? r.in_outside : r.out_outside) ? ` <span class="badge ext">외부</span>` : "";
 const placeText = (r, w) => {
@@ -255,7 +257,7 @@ async function renderHome() {
       <div class="row" style="margin-top:12px;text-align:center">
         <div><div class="sub">출근</div><b>${fmtTime(rec?.check_in_at)}</b>${rec ? outside(rec,"in") : ""}</div>
         <div><div class="sub">퇴근</div><b>${fmtTime(rec?.check_out_at)}</b>${rec ? outside(rec,"out") : ""}</div>
-        <div><div class="sub">상태</div>${hasIn ? badge(rec.status) : `<span class="badge">대기</span>`}</div>
+        <div><div class="sub">상태</div>${hasIn ? badgeRec(rec) : `<span class="badge">대기</span>`}</div>
       </div>
       ${rec?.check_in_at ? `<p class="sub" style="text-align:center;margin:12px 0 0">출근: ${placeText(rec,"in")}${rec.check_out_at ? `<br>퇴근: ${placeText(rec,"out")}` : ""}</p>` : ""}
     </div>
@@ -306,7 +308,7 @@ async function renderRecords() {
       ${data.length ? data.map(r => `
         <div class="item"><div><b>${esc(r.work_date)}</b>
           <span class="sub">${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||"-"}</span></div>
-          <div class="right">${badge(r.status)}${outside(r,"in")}</div></div>`).join("")
+          <div class="right">${badgeRec(r)}</div></div>`).join("")
         : `<p class="sub">이 달의 기록이 없습니다.</p>`}
     </div>`;
   document.getElementById("month").onchange = (e) => { window._month = e.target.value; renderRecords(); };
@@ -354,7 +356,7 @@ async function adminToday() {
       ${users.map(u => { const r = by[u.id]; return `
         <div class="item"><div><b>${esc(u.name)}</b>
           <span class="sub">${r?.check_in_at ? `${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||""}` : "기록 없음"}</span></div>
-          <div class="right">${badge(r?.check_in_at ? r.status : "미출근")}${r ? outside(r,"in") : ""}</div></div>`; }).join("") || `<p class="sub">직원이 없습니다.</p>`}
+          <div class="right">${r?.check_in_at ? badgeRec(r) : badge("미출근")}</div></div>`; }).join("") || `<p class="sub">직원이 없습니다.</p>`}
     </div>`;
 }
 
@@ -379,7 +381,7 @@ async function adminRecords() {
       ${list.map(r => `
         <div class="item" data-id="${r.id}" style="cursor:pointer"><div><b>${esc(r.profiles?.name)} · ${esc(r.work_date)}</b>
           <span class="sub">${fmtTime(r.check_in_at)} → ${fmtTime(r.check_out_at)} · ${methodName[r.in_method]||"-"}</span></div>
-          <div class="right">${badge(r.status)}${outside(r,"in")}</div></div>`).join("") || `<p class="sub">기록이 없습니다.</p>`}
+          <div class="right">${badgeRec(r)}</div></div>`).join("") || `<p class="sub">기록이 없습니다.</p>`}
     </div>`;
   document.getElementById("m").onchange = e => { window._amonth = e.target.value; adminRecords(); };
   document.getElementById("u").onchange = e => { window._auser = e.target.value; adminRecords(); };
