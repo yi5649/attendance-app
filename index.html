@@ -151,8 +151,8 @@ function renderAuth(err, mode = "login", okMsg) {
     <div class="card">
       <h2>${mode === "login" ? "로그인" : "계정 만들기"}</h2>
       ${err ? `<div class="msg err">${esc(err)}</div>` : ""}
-      ${mode === "signup" ? `<label>이름</label><input id="name" autocomplete="name">` : ""}
-      <label>이메일</label><input id="email" type="email" autocomplete="email">
+      <label>이름</label><input id="name" autocomplete="username">
+      ${mode === "signup" ? `<label>이메일 (비밀번호 재설정에 사용)</label><input id="email" type="email" autocomplete="email">` : ""}
       <label>비밀번호 (6자 이상)</label><input id="pw" type="password" autocomplete="${mode==="login"?"current-password":"new-password"}">
       <div style="height:14px"></div>
       <button class="big" id="go">${mode === "login" ? "로그인" : "가입하기"}</button>
@@ -167,17 +167,24 @@ function renderAuth(err, mode = "login", okMsg) {
   if (fg) fg.onclick = () => renderAuth(null, "forgot");
   document.getElementById("go").onclick = async (ev) => {
     const btn = ev.target; btn.disabled = true;
-    const email = document.getElementById("email").value.trim();
+    const name = document.getElementById("name").value.trim();
     const password = document.getElementById("pw").value;
+    if (!name) { btn.disabled = false; return renderAuth("이름을 입력해 주세요.", mode); }
     if (mode === "signup") {
-      const name = document.getElementById("name").value.trim();
-      if (!name) { btn.disabled = false; return renderAuth("이름을 입력해 주세요.", mode); }
+      const email = document.getElementById("email").value.trim();
+      if (!email) { btn.disabled = false; return renderAuth("이메일을 입력해 주세요. 비밀번호를 잊었을 때 사용합니다.", mode); }
+      const { data:taken } = await sb.rpc("name_taken", { p_name: name });
+      if (taken) return renderAuth("이미 같은 이름으로 가입된 계정이 있습니다. 관리자에게 문의해 주세요.", mode);
       const { data, error } = await sb.auth.signUp({ email, password, options:{ data:{ name } } });
       if (error) return renderAuth(error.message, mode);
       if (!data.session) return renderAuth("가입은 되었지만 이메일 인증이 필요한 설정입니다. Supabase에서 Confirm email을 꺼 주세요.", "login");
     } else {
+      // 이름으로 가입 시 등록한 이메일을 찾아 로그인 (이메일은 화면에 보이지 않음)
+      const { data:email } = await sb.rpc("login_email", { p_name: name });
+      const fail = "이름 또는 비밀번호가 올바르지 않습니다.";
+      if (!email) return renderAuth(fail, mode);
       const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) return renderAuth("이메일 또는 비밀번호가 올바르지 않습니다.", mode);
+      if (error) return renderAuth(fail, mode);
     }
     await loadMe();
   };
@@ -190,8 +197,8 @@ function renderForgot(err, okMsg) {
       <h2>비밀번호 재설정</h2>
       ${err ? `<div class="msg err">${esc(err)}</div>` : ""}
       ${okMsg ? `<div class="msg ok">${esc(okMsg)}</div>` : ""}
-      <p class="sub">가입한 이메일을 입력하면 재설정 링크를 보내 드립니다.</p>
-      <label>이메일</label><input id="email" type="email" autocomplete="email">
+      <p class="sub">이름을 입력하면 가입 때 등록한 이메일로 재설정 링크를 보내 드립니다.</p>
+      <label>이름</label><input id="name" autocomplete="username">
       <div style="height:14px"></div>
       <button class="big" id="send">재설정 메일 보내기</button>
       <div style="height:10px"></div>
@@ -199,12 +206,16 @@ function renderForgot(err, okMsg) {
     </div>`;
   document.getElementById("back").onclick = () => renderAuth();
   document.getElementById("send").onclick = async (ev) => {
-    const email = document.getElementById("email").value.trim();
-    if (!email) return renderAuth("이메일을 입력해 주세요.", "forgot");
+    const name = document.getElementById("name").value.trim();
+    if (!name) return renderAuth("이름을 입력해 주세요.", "forgot");
     ev.target.disabled = true;
-    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-    if (error) return renderAuth(error.message, "forgot");
-    renderAuth(null, "forgot", "메일을 보냈습니다. 받은 편지함(스팸함 포함)을 확인해 주세요.");
+    const { data:email } = await sb.rpc("login_email", { p_name: name });
+    if (email) {
+      const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+      if (error) return renderAuth(error.message, "forgot");
+    }
+    // 등록 여부와 상관없이 같은 안내를 보여 줌
+    renderAuth(null, "forgot", "등록된 이메일이 있으면 재설정 링크를 보냈습니다. 받은 편지함(스팸함 포함)을 확인해 주세요.");
   };
 }
 
