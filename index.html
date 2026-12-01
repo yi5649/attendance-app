@@ -110,7 +110,9 @@ function getPosition() {
 }
 
 // ====== 시작 ======
+let recovering = /type=recovery/.test(location.hash);
 async function init() {
+  if (recovering) return renderRecovery();
   const { data:{ session } } = await sb.auth.getSession();
   if (!session) return renderAuth();
   await loadMe();
@@ -122,11 +124,15 @@ async function loadMe() {
   if (!data.active) { await sb.auth.signOut(); return renderAuth("승인 대기 중이거나 비활성화된 계정입니다. 관리자가 활성화하면 로그인할 수 있습니다."); }
   me = data; tab = "home"; render();
 }
-sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") { me = null; renderAuth(); } });
+sb.auth.onAuthStateChange((ev) => {
+  if (ev === "PASSWORD_RECOVERY") { recovering = true; renderRecovery(); }
+  else if (ev === "SIGNED_OUT" && !recovering) { me = null; renderAuth(); }
+});
 
 // ====== 로그인 / 가입 ======
-function renderAuth(err, mode = "login") {
+function renderAuth(err, mode = "login", okMsg) {
   $tabs.classList.add("hidden");
+  if (mode === "forgot") return renderForgot(err, okMsg);
   $app.innerHTML = `
     <h1>출결 관리</h1>
     <div class="card">
@@ -139,10 +145,13 @@ function renderAuth(err, mode = "login") {
       <button class="big" id="go">${mode === "login" ? "로그인" : "가입하기"}</button>
       <div style="height:10px"></div>
       <button class="ghost big" style="font-size:14px;padding:12px" id="swap">${mode === "login" ? "계정이 없으신가요? 가입하기" : "이미 계정이 있어요"}</button>
+      ${mode === "login" ? `<div style="height:8px"></div><button class="ghost big" style="font-size:14px;padding:12px" id="forgot">비밀번호를 잊으셨나요?</button>` : ""}
     </div>
     <p class="sub">가입 후에는 관리자의 승인이 있어야 사용할 수 있습니다.</p>
     <p class="sub">시제품 단계입니다. 실제 직원 정보는 입력하지 마세요.</p>`;
   document.getElementById("swap").onclick = () => renderAuth(null, mode === "login" ? "signup" : "login");
+  const fg = document.getElementById("forgot");
+  if (fg) fg.onclick = () => renderAuth(null, "forgot");
   document.getElementById("go").onclick = async (ev) => {
     const btn = ev.target; btn.disabled = true;
     const email = document.getElementById("email").value.trim();
@@ -158,6 +167,57 @@ function renderAuth(err, mode = "login") {
       if (error) return renderAuth("이메일 또는 비밀번호가 올바르지 않습니다.", mode);
     }
     await loadMe();
+  };
+}
+
+function renderForgot(err, okMsg) {
+  $app.innerHTML = `
+    <h1>출결 관리</h1>
+    <div class="card">
+      <h2>비밀번호 재설정</h2>
+      ${err ? `<div class="msg err">${esc(err)}</div>` : ""}
+      ${okMsg ? `<div class="msg ok">${esc(okMsg)}</div>` : ""}
+      <p class="sub">가입한 이메일을 입력하면 재설정 링크를 보내 드립니다.</p>
+      <label>이메일</label><input id="email" type="email" autocomplete="email">
+      <div style="height:14px"></div>
+      <button class="big" id="send">재설정 메일 보내기</button>
+      <div style="height:10px"></div>
+      <button class="ghost big" style="font-size:14px;padding:12px" id="back">로그인으로 돌아가기</button>
+    </div>`;
+  document.getElementById("back").onclick = () => renderAuth();
+  document.getElementById("send").onclick = async (ev) => {
+    const email = document.getElementById("email").value.trim();
+    if (!email) return renderAuth("이메일을 입력해 주세요.", "forgot");
+    ev.target.disabled = true;
+    const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    if (error) return renderAuth(error.message, "forgot");
+    renderAuth(null, "forgot", "메일을 보냈습니다. 받은 편지함(스팸함 포함)을 확인해 주세요.");
+  };
+}
+
+function renderRecovery(err) {
+  $tabs.classList.add("hidden");
+  $app.innerHTML = `
+    <h1>출결 관리</h1>
+    <div class="card">
+      <h2>새 비밀번호 설정</h2>
+      ${err ? `<div class="msg err">${esc(err)}</div>` : ""}
+      <label>새 비밀번호 (6자 이상)</label><input id="pw1" type="password" autocomplete="new-password">
+      <label>새 비밀번호 확인</label><input id="pw2" type="password" autocomplete="new-password">
+      <div style="height:14px"></div>
+      <button class="big" id="save">비밀번호 변경</button>
+    </div>`;
+  document.getElementById("save").onclick = async (ev) => {
+    const a = document.getElementById("pw1").value, b = document.getElementById("pw2").value;
+    if (a.length < 6) return renderRecovery("비밀번호는 6자 이상이어야 합니다.");
+    if (a !== b) return renderRecovery("두 비밀번호가 서로 다릅니다.");
+    ev.target.disabled = true;
+    const { error } = await sb.auth.updateUser({ password: a });
+    if (error) return renderRecovery(error.message);
+    recovering = false;
+    history.replaceState(null, "", location.pathname);
+    await sb.auth.signOut();
+    renderAuth(null, "login");
   };
 }
 
